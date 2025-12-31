@@ -46,7 +46,7 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
         path = request.url.path
 
         # === 1. Safely capture request body ===
-        request_body: Any = "<error reading body>"
+        request_body: Any = None
         try:
             body_bytes = await request.body()
 
@@ -58,11 +58,11 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
             # Parse for logging
             if body_bytes:
                 try:
-                    request_body = json.loads(body_bytes)
+                    request_body = json.loads(body_bytes.decode("utf-8")) #json.loads(body_bytes)
                 except json.JSONDecodeError:
-                    request_body = body_bytes.decode("utf-8", errors="ignore")
+                    request_body = json.loads(body_bytes.decode("utf-8"))
         except Exception as e:
-            request_body = f"<error: {e}>"
+            request_body = None
 
         # === 2. Execute route ===
         try:
@@ -126,6 +126,7 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
         # === 7. Save to DB (fire-and-forget) ===
         save_func = self.config.db_save_func or self._default_db_save
         try:
+            print("Audit data --------- : ",audit_data)
             asyncio.create_task(save_func(audit_data))
         except Exception as e:
             print(f"[AUDIT ERROR] Failed to save log: {e}")
