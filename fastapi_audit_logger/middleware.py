@@ -126,7 +126,7 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
         # === 7. Save to DB (fire-and-forget) ===
         save_func = self.config.db_save_func or self._default_db_save
         try:
-            print("Audit data --------- : ",audit_data)
+            # print("Audit data --------- : ",audit_data)
             asyncio.create_task(save_func(audit_data))
         except Exception as e:
             print(f"[AUDIT ERROR] Failed to save log: {e}")
