@@ -167,8 +167,17 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
         Default DB save function.
         Override with config.db_save_func for custom behavior.
         """
-        from app.db.query_controller import DatabaseController as query_ctrl
-        from app.db.models import AuditLogCollection
+        # from app.db.query_controller import DatabaseController as query_ctrl
+        # from app.db.models import AuditLogCollection
+        try:
+            from app.db.query_controller import DatabaseController as query_ctrl
+            from app.db.models import AuditLogCollection
+        except ImportError:
+            from api.db.query_controller import DatabaseController as query_ctrl
+            from api.db.models import AuditLogCollection
+
+
+        
         try:
             await query_ctrl.create_one(AuditLogCollection, audit_data)
         except Exception as e:
