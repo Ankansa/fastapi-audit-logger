@@ -3,6 +3,7 @@ import time
 import asyncio
 from typing import Any, Optional
 
+from api.routes.v1 import user
 from fastapi import Request
 from fastapi.responses import Response, JSONResponse, StreamingResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -59,6 +60,7 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
             if body_bytes:
                 try:
                     request_body = json.loads(body_bytes.decode("utf-8")) #json.loads(body_bytes)
+                    # print(f"[AUDIT] Request body parsed as JSON: {request_body}")
                 except json.JSONDecodeError:
                     request_body = json.loads(body_bytes.decode("utf-8"))
         except Exception as e:
@@ -67,6 +69,7 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
         # === 2. Execute route ===
         try:
             response = await call_next(request)
+            # print(f"[AUDIT] Response: {response}")
         except Exception:
             response = JSONResponse(
                 status_code=500,
@@ -79,17 +82,34 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
         response_body = "<unable to capture>"
         try:
             response_body = await self._capture_response_body(response)
+            # print(f"[AUDIT] Response body captured: {response_body}")
         except Exception as e:
             response_body = f"<capture error: {e}>"
 
         # === 4. Extract user ===
+        # print(f"[AUDIT] Request: request.state", json.dumps(request.state.__dict__, default=str))
         user = getattr(request.state, "user", None)
+        # print("User from request.state:", user)
         user_id = None
         if user:
             if isinstance(user, dict):
                 user_id = str(user.get("id") or user.get("sub") or "unknown")
             elif hasattr(user, "id"):
                 user_id = str(user.id)
+
+        org_id = None
+        if user:
+            if isinstance(user, dict):
+                org_id = str(user.get("org_id") or "unknown")
+            elif hasattr(user, "org_id"):
+                org_id = str(user.org_id)
+                # print("Organization ID from user:", org_id)
+
+        user_name = None
+        user_email = None
+        if user:
+            user_name = user.get("user_name")
+            user_email = user.get("user_email")
 
         # === 5. GeoIP lookup (optional) ===
         country = city = None
@@ -108,6 +128,9 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
         # === 6. Build audit log ===
         audit_data = {
             "user_id": user_id,
+            "user_name": user_name,
+            "user_email": user_email,
+            "org_id": org_id,
             "ip": get_client_ip(request),
             "country": country,
             "city": city,
@@ -122,6 +145,8 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
             "user_agent": request.headers.get("user-agent"),
             "timestamp": time.time(),
         }
+
+        # print(f"[AUDIT LOG] {audit_data}")
 
         # === 7. Save to DB (fire-and-forget) ===
         save_func = self.config.db_save_func or self._default_db_save
@@ -177,7 +202,7 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
             from api.db.models import AuditLogCollection
 
 
-        
+
         try:
             await query_ctrl.create_one(AuditLogCollection, audit_data)
         except Exception as e:
